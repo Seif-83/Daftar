@@ -110,12 +110,16 @@ const els = {
   sub: $('#book-sub'),
   tabs: $('#tabs'),
   hintSlot: $('#hint-slot'),
+  bulk: $('#bulk-slot'),
   sheet: $('#sheet'),
-  toast: $('#toast')
+  toast: $('#toast'),
+  toastMsg: $('#toast-msg'),
+  toastAct: $('#toast-act')
 };
 
 const ICON_BELL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9a6 6 0 0 1 12 0c0 5 2 6 2 6H4s2-1 2-6"/><path d="M10 19a2 2 0 0 0 4 0"/></svg>';
 const ICON_CHECK = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 10.8 7.6 15 16.5 4.6"/></svg>';
+const ICON_X = '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3.2 3.2l7.6 7.6M10.8 3.2l-7.6 7.6"/></svg>';
 
 function countLabel(n) {
   if (n === 1) return 'مهمة واحدة';
@@ -166,12 +170,16 @@ function taskHtml(t) {
   if (t.remind != null && t.time) meta.push(`<span class="t-pill">تذكير</span>`);
 
   return `<li class="${cls.join(' ')}" data-id="${t.id}">
-    <div class="t-body">
-      <div class="t-text">${esc(t.text)}</div>
-      ${t.note ? `<div class="t-note">${esc(t.note)}</div>` : ''}
-      ${meta.length ? `<div class="t-meta">${meta.join('')}</div>` : ''}
+    <span class="swipe-label" aria-hidden="true">امسح</span>
+    <div class="t-row">
+      <div class="t-body">
+        <div class="t-text">${esc(t.text)}</div>
+        ${t.note ? `<div class="t-note">${esc(t.note)}</div>` : ''}
+        ${meta.length ? `<div class="t-meta">${meta.join('')}</div>` : ''}
+      </div>
+      <button class="check" type="button" role="checkbox" aria-checked="${t.done}" aria-label="${t.done ? 'رجّعها' : 'خلصتها'}">${ICON_CHECK}</button>
+      <button class="t-del" type="button" aria-label="امسح المهمة">${ICON_X}</button>
     </div>
-    <button class="check" type="button" role="checkbox" aria-checked="${t.done}" aria-label="${t.done ? 'رجّعها' : 'خلصتها'}">${ICON_CHECK}</button>
   </li>`;
 }
 
@@ -228,7 +236,16 @@ function render() {
   });
 
   renderHint();
+  renderBulk();
   updateBadge();
+}
+
+/* the "clear what is done" action only exists while something in this view is done */
+function renderBulk() {
+  const done = viewTasks().filter(t => t.done).length;
+  els.bulk.innerHTML = done
+    ? `<div class="bulk"><button class="bulk-btn" id="clear-done" type="button">امسح اللي خلص <span class="bulk-n">${arNum(done)}</span></button></div>`
+    : '';
 }
 
 function renderHint() {
@@ -276,6 +293,7 @@ function openSheet(task, defaultDate) {
 
   $('#sheet-title').textContent = task ? 'تعديل المهمة' : 'مسودة جديدة';
   $('#del').hidden = !task;
+  $('#cal-row').hidden = !task;
   $('#f-text').value = draft.text || '';
   $('#f-note').value = draft.note || '';
   $('#f-time').value = draft.time || '';
@@ -335,6 +353,16 @@ function syncSheet() {
 
   // repeat
   $('#repeat-value').textContent = REPEAT_LABEL[draft.repeat] || REPEAT_LABEL.once;
+
+  // what the calendar event will do, in the same words as the reminder row
+  const calHint = $('#cal-hint');
+  if (calHint) {
+    if (!draft.time) calHint.textContent = 'تنبيه ٩ الصبح';
+    else if (!draft.remind) calHint.textContent = 'تنبيه في الميعاد';
+    else calHint.textContent = draft.remind === 0
+      ? 'تنبيه في الميعاد'
+      : `تنبيه قبل ${remindLabel(draft.remind)}`;
+  }
 }
 
 function remindLabel(v) {
@@ -414,6 +442,148 @@ function deleteDraft() {
   toast('اتمسحت');
 }
 
+/* ---------------- add to calendar ---------------- */
+
+/* The phone calendar is the only thing that can wake him while the app is
+   closed. This hands it one event, already filled in, so he only taps Save. */
+
+function icsEscape(s) {
+  return String(s)
+    .replace(/\\/g, '\\\\')
+    .replace(/;/g, '\\;')
+    .replace(/,/g, '\\,')
+    .replace(/\r?\n/g, '\\n');
+}
+
+/* RFC 5545 folds lines at 75 octets; Arabic is multi-byte, so count bytes */
+function icsFold(line) {
+  const enc = new TextEncoder();
+  const out = [];
+  let cur = '';
+  let bytes = 0;
+  for (const ch of String(line)) {
+    const n = enc.encode(ch).length;
+    if (bytes + n > 74) { out.push(cur); cur = ' '; bytes = 1; }
+    cur += ch;
+    bytes += n;
+  }
+  out.push(cur);
+  return out.join('\r\n');
+}
+
+function icsStamp(dateYmd, hhmm) {
+  return dateYmd.replace(/-/g, '') + 'T' + hhmm.replace(':', '') + '00';
+}
+
+function icsNowUtc() {
+  const d = new Date();
+  return `${d.getUTCFullYear()}${pad2(d.getUTCMonth() + 1)}${pad2(d.getUTCDate())}T`
+    + `${pad2(d.getUTCHours())}${pad2(d.getUTCMinutes())}${pad2(d.getUTCSeconds())}Z`;
+}
+
+/* A task is a point in time, so the calendar gets a short block plus an alarm:
+   being reminded is the whole reason for adding it. Times stay local (no Z),
+   so the event sits at the hour he wrote, on whatever phone opens it. */
+function buildIcs(task) {
+  const lines = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//Daftar//Daftar//AR',
+    'CALSCALE:GREGORIAN',
+    'METHOD:PUBLISH',
+    'BEGIN:VEVENT',
+    'UID:' + task.id + '@daftar',
+    'DTSTAMP:' + icsNowUtc()
+  ];
+
+  if (task.time) {
+    const [h, m] = task.time.split(':').map(Number);
+    const end = new Date(fromYmd(task.date).getTime() + (h * 60 + m + 30) * 60000);
+    lines.push('DTSTART:' + icsStamp(task.date, task.time));
+    lines.push('DTEND:' + icsStamp(ymd(end), `${pad2(end.getHours())}:${pad2(end.getMinutes())}`));
+  } else {
+    lines.push('DTSTART;VALUE=DATE:' + task.date.replace(/-/g, ''));
+    lines.push('DTEND;VALUE=DATE:' + ymd(addDays(fromYmd(task.date), 1)).replace(/-/g, ''));
+  }
+
+  lines.push('SUMMARY:' + icsEscape(task.text));
+  if (task.note) lines.push('DESCRIPTION:' + icsEscape(task.note));
+  lines.push('STATUS:CONFIRMED');
+  lines.push('TRANSP:TRANSPARENT');
+
+  lines.push('BEGIN:VALARM');
+  lines.push('ACTION:DISPLAY');
+  lines.push('DESCRIPTION:' + icsEscape(task.text));
+  if (!task.time) lines.push('TRIGGER:PT9H');
+  else if (!task.remind) lines.push('TRIGGER:PT0M');
+  else lines.push('TRIGGER:-PT' + task.remind + 'M');
+  lines.push('END:VALARM');
+
+  lines.push('END:VEVENT');
+  lines.push('END:VCALENDAR');
+  return lines.map(icsFold).join('\r\n') + '\r\n';
+}
+
+/* plain ASCII on purpose: a browser that cannot take a non-Latin download
+   name saves the file as "download", and then Calendar will not open it */
+function icsFileName(task) {
+  const stamp = task.date.replace(/-/g, '') + (task.time ? '-' + task.time.replace(':', '') : '');
+  return 'daftar-' + stamp + '.ics';
+}
+
+/* A blob URL plus the download attribute is the combination both sides accept:
+   Chrome and Android save it as a file, iOS Safari hands a blob .ics to
+   Calendar and shows the add-event sheet. Same bytes either way. */
+function saveIcs(ics, filename) {
+  const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
+  const href = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.rel = 'noopener';
+  a.href = href;
+  a.download = filename;
+  a.style.display = 'none';
+  document.body.appendChild(a);
+  a.dispatchEvent(new MouseEvent('click', { view: window, button: 0, bubbles: true, cancelable: false }));
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(href), 10000);
+}
+
+function addDraftToCalendar() {
+  if (!draft || !draft.id) return;
+
+  const text = $('#f-text').value.trim();
+  if (!text) { $('#f-text').focus(); flash($('.field-task')); return; }
+
+  const time = $('#f-time').value || '';
+  const task = {
+    id: draft.id,
+    text,
+    note: $('#f-note').value.trim(),
+    date: draft.date || todayYmd(),
+    time,
+    remind: time ? draft.remind : null
+  };
+
+  /* the sheet is the source of truth: if he changed the time here, the task
+     keeps it too, so the notebook and the calendar never disagree */
+  const saved = state.tasks.find(t => t.id === draft.id);
+  if (saved) {
+    const changed = saved.text !== task.text || saved.note !== task.note ||
+      saved.date !== task.date || saved.time !== task.time || saved.remind !== task.remind;
+    if (changed) {
+      if (saved.time !== task.time || saved.date !== task.date || saved.remind !== task.remind) saved.notifiedFor = null;
+      Object.assign(saved, task);
+      saveState();
+      render();
+    }
+  }
+  Object.assign(draft, task);
+  syncSheet();
+
+  saveIcs(buildIcs(task), icsFileName(task));
+  toast('الحدث جاهز، دوس حفظ في الكالندر');
+}
+
 /* ---------------- actions ---------------- */
 
 function toggleDone(id) {
@@ -449,6 +619,51 @@ function toggleDone(id) {
 
   saveState();
   render();
+}
+
+/* ---------------- delete, undo, clear completed ---------------- */
+
+let undoBatch = null;
+
+/* items: [{ task, index }] - index is where the task sat in state.tasks */
+function removeTasks(items, msg) {
+  if (!items.length) return;
+  const ids = new Set(items.map(it => it.task.id));
+  state.tasks = state.tasks.filter(t => !ids.has(t.id));
+  saveState();
+  render();
+  undoBatch = { items };
+  toast(msg, { label: 'تراجع', fn: undoDelete });
+}
+
+function undoDelete() {
+  if (!undoBatch) { hideToast(); return; }
+  const items = undoBatch.items.slice().sort((a, b) => a.index - b.index);
+  const ids = new Set(state.tasks.map(t => t.id));
+  items.forEach(it => {
+    if (ids.has(it.task.id)) return;
+    state.tasks.splice(Math.min(it.index, state.tasks.length), 0, it.task);
+  });
+  undoBatch = null;
+  saveState();
+  render();
+  hideToast();
+  toast(items.length === 1 ? 'رجّعت المهمة' : `رجّعت ${arNum(items.length)} مهام`);
+}
+
+function deleteTask(id) {
+  const i = state.tasks.findIndex(t => t.id === id);
+  if (i < 0) return;
+  removeTasks([{ task: state.tasks[i], index: i }], 'اتمسحت');
+}
+
+function clearCompleted() {
+  const done = viewTasks().filter(t => t.done);
+  if (!done.length) return;
+  const items = done
+    .map(t => ({ task: t, index: state.tasks.indexOf(t) }))
+    .filter(it => it.index >= 0);
+  removeTasks(items, done.length === 1 ? 'اتمسحت المهمة اللي خلصت' : `اتمسحت ${arNum(done.length)} مهام`);
 }
 
 /* ---------------- notifications ---------------- */
@@ -520,11 +735,27 @@ window.addEventListener('focus', () => { tick(); });
 /* ---------------- toast ---------------- */
 
 let toastTimer = null;
-function toast(msg) {
-  els.toast.textContent = msg;
+let toastAction = null;
+
+function toast(msg, action) {
+  els.toastMsg.textContent = msg;
+  toastAction = action ? action.fn : null;
+  if (action) {
+    els.toastAct.textContent = action.label;
+    els.toastAct.hidden = false;
+  } else {
+    els.toastAct.hidden = true;
+  }
   els.toast.classList.add('is-on');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => els.toast.classList.remove('is-on'), 2600);
+  toastTimer = setTimeout(hideToast, action ? 7000 : 2600);
+}
+
+function hideToast() {
+  clearTimeout(toastTimer);
+  els.toast.classList.remove('is-on');
+  els.toastAct.hidden = true;
+  toastAction = null;
 }
 
 /* ---------------- wiring ---------------- */
@@ -547,6 +778,15 @@ els.tabs.addEventListener('click', e => {
 });
 
 els.list.addEventListener('click', e => {
+  if (Date.now() < clickBlock) return;
+
+  const del = e.target.closest('.t-del');
+  if (del) {
+    const li = del.closest('.task');
+    if (li) deleteTask(li.dataset.id);
+    return;
+  }
+
   const row = e.target.closest('.task');
   if (!row) return;
   const id = row.dataset.id;
@@ -554,6 +794,83 @@ els.list.addEventListener('click', e => {
   const t = state.tasks.find(x => x.id === id);
   if (t) openSheet(t);
 });
+
+els.bulk.addEventListener('click', e => {
+  if (e.target.closest('#clear-done')) clearCompleted();
+});
+
+els.toastAct.addEventListener('click', () => {
+  const fn = toastAction;
+  if (fn) fn();
+});
+
+/* ---------------- swipe the row away ---------------- */
+
+const SWIPE_MIN = 12;     // how far a finger goes before the gesture picks an axis
+const SWIPE_DELETE = 96;  // how far left the row has to go to be let go
+
+let swipe = null;
+let clickBlock = 0;
+
+els.list.addEventListener('pointerdown', e => {
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+  const li = e.target.closest('.task');
+  if (!li) return;
+  if (e.target.closest('.check') || e.target.closest('.t-del')) return;
+  swipe = {
+    li,
+    rowEl: $('.t-row', li),
+    id: li.dataset.id,
+    x0: e.clientX,
+    y0: e.clientY,
+    dx: 0,
+    axis: null,
+    pid: e.pointerId
+  };
+});
+
+els.list.addEventListener('pointermove', e => {
+  if (!swipe || e.pointerId !== swipe.pid) return;
+  const dx = e.clientX - swipe.x0;
+  const dy = e.clientY - swipe.y0;
+
+  if (!swipe.axis) {
+    if (Math.abs(dx) < SWIPE_MIN && Math.abs(dy) < SWIPE_MIN) return;
+    swipe.axis = Math.abs(dx) > Math.abs(dy) * 1.3 ? 'x' : 'y';
+    if (swipe.axis === 'x') {
+      swipe.li.classList.add('is-swiping');
+      swipe.rowEl.style.transition = 'none';
+      try { swipe.li.setPointerCapture(e.pointerId); } catch (err) { }
+    }
+  }
+  if (swipe.axis !== 'x') return;
+
+  swipe.dx = Math.min(0, dx); // left only
+  swipe.rowEl.style.transform = `translate3d(${swipe.dx}px,0,0)`;
+});
+
+function endSwipe(e) {
+  if (!swipe || (e && e.pointerId !== swipe.pid)) return;
+  const s = swipe;
+  swipe = null;
+  if (s.axis !== 'x') return;
+
+  clickBlock = Date.now() + 400;
+
+  if (s.dx <= -SWIPE_DELETE) {
+    s.rowEl.style.transition = 'transform .2s ease, opacity .2s ease';
+    s.rowEl.style.transform = 'translate3d(-104%,0,0)';
+    s.rowEl.style.opacity = '0';
+    setTimeout(() => deleteTask(s.id), 140);
+  } else {
+    s.rowEl.style.transition = '';
+    s.rowEl.style.transform = '';
+    s.li.classList.remove('is-swiping');
+  }
+}
+
+els.list.addEventListener('pointerup', endSwipe);
+els.list.addEventListener('pointercancel', endSwipe);
 
 els.hintSlot.addEventListener('click', async e => {
   if (e.target.closest('#hint-dismiss')) { state.hintDismissed = true; saveState(); renderHint(); return; }
@@ -575,6 +892,7 @@ async function askPermissionSilent() {
 $('#cancel').addEventListener('click', closeSheet);
 $('#del').addEventListener('click', deleteDraft);
 $('#save').addEventListener('click', saveDraft);
+$('#cal-add').addEventListener('click', addDraftToCalendar);
 
 $('#f-text').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); saveDraft(); } });
 $('#f-note').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); saveDraft(); } });

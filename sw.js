@@ -2,7 +2,7 @@
    Caches the app shell so the notebook opens offline,
    and shows the reminders the page hands it. */
 
-const CACHE = 'daftar-v1';
+const CACHE = 'daftar-v3';
 
 const SHELL = [
   './',

@@ -149,11 +149,40 @@ input { font: inherit; color: inherit; }
 
 .task {
   position: relative;
+  overflow: hidden;
+  border-bottom: 1px solid var(--rule);
+}
+
+/* the red wash that shows under a row being swiped away */
+.task.is-swiping {
+  background: linear-gradient(to right, rgba(178, 58, 46, .11) 0 104px, transparent 104px);
+}
+
+.swipe-label {
+  position: absolute;
+  left: 20px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-family: var(--body);
+  font-size: 13.5px;
+  color: var(--red);
+  opacity: 0;
+  transition: opacity .12s ease;
+  pointer-events: none;
+}
+
+.task.is-swiping .swipe-label { opacity: .95; }
+
+.t-row {
+  position: relative;
   display: flex;
   align-items: flex-start;
-  padding: 11px calc(var(--edge) + 12px) 12px var(--gutter);
-  border-bottom: 1px solid var(--rule);
+  padding: 11px calc(var(--edge) + 12px) 12px calc(var(--gutter) + 24px);
   cursor: pointer;
+  touch-action: pan-y;
+  -webkit-user-select: none;
+  user-select: none;
+  transition: transform .22s ease, opacity .2s ease;
 }
 
 .t-body { flex: 1; min-width: 0; }
@@ -247,6 +276,63 @@ input { font: inherit; color: inherit; }
 
 .task.is-done .check svg { stroke-dashoffset: 0; }
 .check:active { transform: scale(.9); }
+
+/* the quiet ✕ on the trailing edge of every row */
+.t-del {
+  position: absolute;
+  left: 0;
+  top: 8px;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 4px;
+  color: rgba(27, 42, 69, .30);
+  transition: color .12s ease, transform .12s ease;
+}
+
+.t-del svg {
+  width: 11px;
+  height: 11px;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  fill: none;
+  stroke-linecap: round;
+}
+
+.t-del:active { color: var(--red); transform: scale(.86); }
+
+@media (hover: hover) and (pointer: fine) {
+  .t-del:hover { color: rgba(178, 58, 46, .78); }
+}
+
+/* ---------------- clear completed ---------------- */
+
+.bulk-slot { padding: 0 calc(var(--edge) + 12px) 0 var(--gutter); }
+.bulk-slot:empty { padding: 0; }
+
+.bulk { display: flex; margin-top: 14px; }
+
+.bulk-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-family: var(--body);
+  font-size: 13.5px;
+  color: var(--muted);
+  border: 1px dashed var(--rule-2);
+  border-radius: 3px;
+  padding: 4px 11px 5px;
+  transition: color .14s ease, border-color .14s ease;
+}
+
+.bulk-btn:active { color: var(--red); border-color: rgba(178, 58, 46, .5); }
+
+.bulk-n {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: .05em;
+}
 
 /* ---------------- quick add ---------------- */
 
@@ -665,6 +751,42 @@ body.sheet-open { overflow: hidden; }
 
 .note::placeholder { color: rgba(154, 146, 124, .8); }
 
+/* add to calendar: one quiet line under the fields, only on a saved task */
+.row-cal { border-top: 0; padding: 5px 0 6px; }
+
+.row-cal[hidden] { display: none; }
+
+.cal-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 16.5px;
+  color: var(--ink);
+  padding: 9px 0 8px;      /* a real tap target, the line sits under it */
+  border-bottom: 1px dashed rgba(27, 42, 69, .38);
+  touch-action: manipulation;
+  transition: color .12s ease, border-color .12s ease;
+}
+
+.cal-btn svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex: 0 0 auto;
+}
+
+.cal-btn:active { color: var(--red); border-bottom-color: rgba(178, 58, 46, .5); }
+
+.cal-hint {
+  font-size: 13.5px;
+  color: var(--muted);
+  text-align: left;
+}
+
 /* empty lines under the last row, so the page still looks like paper */
 .ruled-fill {
   flex: 1 1 auto;
@@ -724,9 +846,29 @@ body.sheet-open { overflow: hidden; }
   transition: opacity .2s ease, transform .2s ease;
   max-width: 82vw;
   text-align: center;
+  display: flex;
+  align-items: center;
+  gap: 13px;
 }
 
-.toast.is-on { opacity: .96; transform: translate(-50%, 0); }
+.toast.is-on { opacity: .96; transform: translate(-50%, 0); pointer-events: auto; }
+
+.toast-msg { min-width: 0; }
+
+.toast-act {
+  flex: 0 0 auto;
+  font-family: var(--disp);
+  font-weight: 700;
+  font-size: 14.5px;
+  color: var(--paper);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  padding: 1px 2px;
+}
+
+.toast-act[hidden] { display: none; }
+
+.toast-act:active { color: #fff; }
 
 /* ---------------- small screens ---------------- */
 
