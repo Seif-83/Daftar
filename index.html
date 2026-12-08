@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>دفتر</title>
+<meta name="description" content="دفتر صغير لمهامك اليومية، بيفكّرك في معادها.">
+<meta name="theme-color" content="#F4EEDF">
+<meta name="color-scheme" content="light">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="دفتر">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="fonts/fonts.css">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<div class="app" id="app">
+  <header class="head">
+    <div class="datestamp" id="datestamp">TUE · 08 DEC 2026</div>
+    <h1 class="book-title" id="book-title">دفتر النهارده</h1>
+    <div class="book-sub" id="book-sub"></div>
+  </header>
+
+  <div class="hint-slot" id="hint-slot"></div>
+
+  <main class="list" id="list"></main>
+
+  <button class="quickadd" id="quickadd" type="button">
+    <span class="qa-plus" aria-hidden="true">
+      <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+    </span>
+    <span class="qa-text">اكتب أي حاجة جت في دماغك...</span>
+  </button>
+
+</div>
+
+<button class="fab" id="fab" type="button" aria-label="مهمة جديدة">
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+</button>
+
+<nav class="tabs" id="tabs" aria-label="الدفاتر">
+  <button class="tab" type="button" data-view="today">النهارده</button>
+  <button class="tab" type="button" data-view="tomorrow">بكرة</button>
+  <button class="tab" type="button" data-view="all">الكل</button>
+</nav>
+
+<section class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title" aria-hidden="true">
+  <div class="sheet-inner">
+    <div class="sheet-top">
+      <h2 class="sheet-title" id="sheet-title">مسودة جديدة</h2>
+      <div class="sheet-actions">
+        <button class="del" id="del" type="button" hidden>امسح</button>
+        <button class="cancel" id="cancel" type="button">[إلغاء</button>
+      </div>
+    </div>
+
+    <div class="field field-task">
+      <div class="flabel">المهمة</div>
+      <input id="f-text" class="ink" type="text" placeholder="أنا هعمل إيه؟" autocomplete="off" enterkeyhint="done" maxlength="200">
+    </div>
+
+    <div class="field">
+      <div class="flabel">امتى</div>
+      <div class="timewrap" id="timewrap">
+        <div class="timebox">
+          <span class="timedisplay" id="timedisplay">--:--</span>
+          <svg class="pen" viewBox="0 0 260 110" preserveAspectRatio="none" aria-hidden="true">
+            <path vector-effect="non-scaling-stroke" d="M205 28 C 160 6, 58 9, 32 41 C 9 71, 51 99, 125 99 C 190 99, 232 83, 239 54 C 244 32, 227 17, 201 11"/>
+            <path vector-effect="non-scaling-stroke" d="M188 20 C 142 4, 62 17, 40 45"/>
+          </svg>
+        </div>
+        <span class="ampm" id="ampm"></span>
+        <input class="timeinput" id="f-time" type="time" aria-label="الوقت">
+      </div>
+    </div>
+
+    <div class="chips" id="chips">
+      <button class="chip" type="button" data-day="today">النهارده</button>
+      <button class="chip" type="button" data-day="tomorrow">بكرة</button>
+      <button class="chip chip-date" type="button" data-day="pick" id="chip-date">+ تاريخ</button>
+      <input class="dateinput" id="f-date" type="date" aria-label="التاريخ">
+    </div>
+
+    <div class="rows">
+      <div class="row">
+        <span class="rlabel">تذكير قبل</span>
+        <div class="stepper">
+          <button class="step" type="button" id="remind-minus" aria-label="تذكير أقرب">−</button>
+          <span class="rvalue" id="remind-value">بدون</span>
+          <button class="step" type="button" id="remind-plus" aria-label="تذكير أبعد">+</button>
+        </div>
+      </div>
+      <div class="row">
+        <span class="rlabel">التكرار</span>
+        <button class="rvalue rbtn" type="button" id="repeat-value">مرة واحدة</button>
+      </div>
+      <div class="row row-note">
+        <input id="f-note" class="note" type="text" placeholder="ملاحظة..." autocomplete="off" maxlength="200">
+      </div>
+    </div>
+
+    <div class="ruled-fill" aria-hidden="true"></div>
+
+    <div class="sheet-foot">
+      <button class="stamp" id="save" type="button">احفظ</button>
+      <span class="esc">ESC</span>
+    </div>
+  </div>
+</section>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="app.js"></script>
+</body>
+</html>
